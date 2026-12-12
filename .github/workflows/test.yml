@@ -21,3 +21,14 @@ jobs:
       - run: google-chrome --version
       - run: npm start
       - run: test -s out/report.html && test -s out/report.json
+      - run: node scripts/smoke.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vibe-check-sample
+          path: skills/vibe-check/out/
+          retention-days: 7
+      - name: Prepare public comparison for README review
+        run: |
+          echo '::group::Bundled board preview'
+          base64 -w 4096 out/comparison.png | sed 's/^/MEDIA@/'
+          echo '::endgroup::'
