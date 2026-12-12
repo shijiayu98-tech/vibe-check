@@ -1,10 +1,12 @@
 # Vibe Check
 
-让同一条操作流程在桌面和手机宽度下分别运行。通过截图和断言，验证点击后的结果、刷新后的数据，以及页面是否出现横向溢出。
+[![Browser tests](https://github.com/shijiayu98-tech/vibe-check/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/shijiayu98-tech/vibe-check/actions/workflows/test.yml) · [English](README.md) · [SKILL.md](skills/vibe-check/SKILL.md) · [MIT](LICENSE)
 
-[English](README.md) · [使用说明](skills/vibe-check/SKILL.md) · [MIT](LICENSE)
+在桌面和手机宽度各跑一次同样的操作。哪一步失败、预期看到什么、实际显示什么，都能在一份离线 HTML 报告里查看。
 
-![Sample report comparing desktop and phone layouts](preview.png)
+![An intentional mismatch at step six on desktop and mobile](preview.png)
+
+这里故意把预期进度写成 3/3。报告显示两个视口实际都是 2/3。点击 Before 或 At failure 切换截图。
 
 ## 安装 Skill
 
@@ -12,11 +14,11 @@
 npx skills add shijiayu98-tech/vibe-check --skill vibe-check
 ```
 
-> 请在本地看板添加任务，刷新后检查桌面端和手机端能否看到新任务，并附上截图。
+> 在本地看板添加任务并刷新。如果任务没有保存，告诉我哪个步骤失败，并给我看操作前后的截图。
 
-## 运行自带示例
+## 试跑内置看板
 
-在仓库根目录使用 Node.js 20+。示例无需账号和额外的 AI API 密钥。
+在仓库根目录开始。需要 Node.js 20+。 示例不需要账号或额外的 AI API 密钥。
 
 ```sh
 cd skills/vibe-check
@@ -26,29 +28,27 @@ npm test
 npm start
 ```
 
-用浏览器打开 `out/report.html`，保留同目录的两张截图。另有 Markdown 和 JSON 报告。检查失败时程序返回状态码 1。页面加载时间仅供参考。
+单独打开 `out/report.html` 即可切换前后截图。`report.json` 适合程序读取，`report.md` 需与四张 PNG 放在一起。运行 `node scripts/smoke.mjs` 可复现上图的预期错误，查看 `out/failure/report.html`。
 
-## 测试自己的项目
+## 为自己的项目编写步骤
 
-启动本地开发服务器。将下列内容存为 `steps.json`，按实际页面修改选择器、输入值、字幕和预期文字。在上述 Skill 目录执行命令。
-
-```json
-[
-  {"action":"fill","selector":"input","value":"Ship it","caption":"Name a task"},
-  {"action":"click","selector":"#add","caption":"Add it"},
-  {"action":"reload","caption":"Refresh the board"},
-  {"action":"expect","selector":"li:first-child","text":"Ship it","caption":"Saved"}
-]
-```
+第一条命令重放内置示例。要使用第二条命令，先启动本地项目，把 [examples/launch.json](skills/vibe-check/examples/launch.json) 复制为 `steps.json`，按实际页面修改选择器、文字和端口。
 
 ```sh
+node scripts/run.mjs sample examples/launch.json out/launch
 node scripts/run.mjs http://127.0.0.1:3000 steps.json out/custom
 ```
 
-也可以将网址换成 `sample`，对自带看板执行自定义步骤。设置环境变量 `BROWSER_CHANNEL` 为 `chrome` 即可使用已安装的 Chrome。每次运行请使用新的输出目录。
+| 检查 | 如何解读 |
+| --- | --- |
+| 操作结果 | `expect` 等待可见元素包含指定文字。点击成功只说明执行了点击。 |
+| 失败定位 | 报告列出步骤、选择器和预期文字。可读取时显示实际文字，最多 120 个字符。失败后跳过该视口的后续操作。 |
+| 页面检查 | 检查初始和最终横向溢出、控件标签、损坏图片和标题。失败时尽量列出相关元素。 |
 
-## 首版范围
+任一检查失败时退出码为 1。390 像素宽的 Chromium 窗口只能模拟窄屏布局。标签检查属于初步筛查，加载耗时仅供参考。
 
-每种宽度使用独立浏览器会话。点击成功只说明已完成点击，关键结果需用 expect 检查可见文字。手机视图为 390 像素宽的 Chromium 窗口。控件标签为初步检查，未覆盖真机触摸或完整无障碍测试。
+可设置环境变量 `BROWSER_CHANNEL=chrome` 使用已安装的 Chrome。每次使用新的输出目录。只在可信的本地项目中使用虚构数据。浏览器会拦截普通外部 HTTP 请求，本地后端仍可能访问真实服务。分享前请检查截图、文字和输出文件。
 
-仅对可信项目使用虚构数据。浏览器会拦截普通外部 HTTP 请求，远程资源可能无法加载。本地后端仍可能连接真实服务。分享前请检查录制和报告内容。
+---
+
+同一份 JSON 可以交给 [Repo to Demo](https://github.com/shijiayu98-tech/repo-to-demo) 把已验证的流程录成演示视频。

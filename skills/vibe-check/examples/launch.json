@@ -1,0 +1,26 @@
+[
+  {
+    "action": "fill",
+    "selector": "input",
+    "value": "Publish release notes",
+    "caption": "Write a launch task"
+  },
+  {
+    "action": "click",
+    "selector": "#add",
+    "zoom": 1.4,
+    "holdMs": 1200,
+    "caption": "Add it to the board"
+  },
+  {
+    "action": "reload",
+    "caption": "Refresh the page"
+  },
+  {
+    "action": "expect",
+    "selector": "li:first-child",
+    "text": "Publish release notes",
+    "zoom": 1.2,
+    "caption": "The task is still here"
+  }
+]

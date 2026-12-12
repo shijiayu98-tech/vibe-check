@@ -1,6 +1,6 @@
 ---
 name: vibe-check
-description: Test a local web app at desktop and phone widths using Playwright and produce visual HTML, Markdown and JSON reports. Use to check user flows, broken layouts, missing labels and persistence after a reload.
+description: Test a local web app at desktop and phone widths using Playwright and produce a self-contained HTML comparison, Markdown and JSON reports with failure evidence. Use to check user flows, broken layouts, missing labels and persistence after a reload.
 ---
 
 # Vibe Check
@@ -19,4 +19,4 @@ description: Test a local web app at desktop and phone widths using Playwright a
 ```
 
 4. Run `node scripts/run.mjs http://127.0.0.1:3000 /absolute/steps.json /absolute/new-output` with the actual loopback address and paths. For a self-contained example run `node scripts/run.mjs sample - out`. The runner replaces matching output filenames. Do not put secrets in the plan or record private pages. The browser restricts ordinary HTTP requests to loopback. This is not a sandbox for untrusted apps.
-5. Open report.html and verify each failure against the screenshot. A failed step skips dependent actions in that viewport. Summarize failed checks, any skipped steps and gaps in coverage. Report the viewport size and failing selector. Preserve the JSON and both PNGs alongside the HTML. Do not interpret heuristic label checks as accessibility certification. Keep results local unless asked to publish.
+5. Open report.html and compare Before against After or At failure independently in both viewports. For a failed assertion, read `results[].failure` in report.json. Quote the expected and observed text where available and identify the affected step. Do not infer a root cause only from an assertion mismatch. A failed step skips dependent actions in that viewport. Summarize failed checks, any skipped steps and gaps in coverage. Report the viewport size and failing selector. The HTML embeds all four screenshots. Preserve the standalone PNGs with report.md. Do not interpret heuristic label checks as accessibility certification. Keep results local unless asked to publish.

@@ -21,3 +21,11 @@ jobs:
       - run: google-chrome --version
       - run: npm start
       - run: test -s out/report.html && test -s out/report.json
+      - run: node scripts/smoke.mjs
+      - name: Replay the shared launch plan
+        run: node scripts/run.mjs sample examples/launch.json out/launch
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vibe-check-sample
+          path: skills/vibe-check/out/
+          retention-days: 7
