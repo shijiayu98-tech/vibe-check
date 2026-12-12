@@ -2,23 +2,23 @@
 
 [![Browser tests](https://github.com/shijiayu98-tech/vibe-check/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/shijiayu98-tech/vibe-check/actions/workflows/test.yml) · [简体中文](README.zh-CN.md) · [SKILL.md](skills/vibe-check/SKILL.md) · [MIT](LICENSE)
 
-**Find the step that broke.** Replay the same flow at desktop and phone widths. Compare screenshots and see the expected and observed text in one offline HTML report.
+Describe a local web flow and check it at desktop, tablet and phone widths. The offline report shows failed steps, browser and network errors and visual changes.
 
-![An intentional mismatch at step six on desktop and mobile](preview.png)
+![Desktop, tablet and phone](preview.png)
 
-This example deliberately expects 3 of 3 tasks done. The app shows 2 of 3. Toggle **Before** and **At failure** in the HTML report to inspect the difference.
+The example deliberately expects 3 of 3, while all three views show 2 of 3. Toggle Before and At failure to compare.
 
-## Install the agent skill
+## Install the skill
 
 ```sh
 npx skills add shijiayu98-tech/vibe-check --skill vibe-check
 ```
 
-> Add a task on my local board and refresh. If it disappears, show me the failed step and the screenshots.
+> $vibe-check Check that a new task stays complete after reload on my local board. Show any failures at all three widths.
 
-## Try the bundled board
+## Try v1.0
 
-Start in a checkout of this repository with Node.js 20+. The sample needs no account or AI API key.
+Start in the repository root with Node.js 20+. Set `BROWSER_CHANNEL=chrome` to use installed Chrome instead of downloading Chromium.
 
 ```sh
 cd skills/vibe-check
@@ -26,29 +26,43 @@ npm ci --ignore-scripts
 npx playwright install chromium
 npm test
 npm start
+node scripts/run.mjs sample - out/goal --goal 'Add "Ship notes", mark it done and refresh'
 ```
 
-Open `out/report.html` on its own. It embeds all four screenshots. Use `report.json` in scripts or keep the PNGs next to `report.md`. Run `node scripts/smoke.mjs` after the sample to reproduce the intentional mismatch above in `out/failure/report.html`.
+The built-in English and Chinese planner supports a single add form, task completion in a list, a named click with an expected result and a heading tour. Try `Add "Notes" and refresh`, `Click "Save" and expect "Saved"` or `Tour the page`. For complex requests the host agent reads the app and writes the plan. The standalone runner uses no AI key and rejects unsupported goals.
 
-## Adapt the flow to your app
+## Acceptance and visual regression
 
-The first command replays the included example. For the second, start your local web server, copy [examples/launch.json](skills/vibe-check/examples/launch.json) to `steps.json` and adapt the selectors, text and port.
+Open `out/report.html` offline or use `report.json`, `report.md`, PNGs and `plan.json`. Run `node scripts/smoke.mjs` after the sample to reproduce the failure above. Default Chromium viewports are 1280×720, 768×1024 and 390×844. These test layout only.
+
+```sh
+node scripts/run.mjs sample examples/launch.json out/base --sizes 1280x720,390x844 --mask ".clock"
+node scripts/run.mjs sample examples/launch.json out/current --sizes 1280x720,390x844 --mask ".clock" --baseline out/base --threshold 0.001
+```
+
+- Actions, assertions and quality checks have separate counts. Include an assertion after the last action. A failed step skips the remaining steps at that size. Failures exit with code 1. Inspect `results[].failure` and `events`.
+- Console errors, uncaught exceptions, failed requests and HTTP 4xx/5xx fail the run. Page checks cover horizontal overflow, title, broken images and potentially unnamed controls. Label checks are heuristic.
+- Compare final viewport PNGs against a passing run with identical environment, plan and masks. A pixel counts if any RGB channel changes by more than 16. The default tolerance is 0.1% of pixels. Inspect the red highlights. Repeat `--mask` for dynamic regions.
+- When authorized, the agent can fix the app and rerun the same plan. For scripted repairs, explicitly supply `--repair /absolute/fix.mjs`. That trusted Node script runs with your permissions, receives the absolute failing report path and implements the fix. Only use reviewed scripts. Each repair gets 120 seconds, with at most two repairs and reports in `attempt-1` through `attempt-3`.
+
+## Shared plans
+
+Replace the loopback URL, selectors and expected text for your app. Both projects replay [launch.json](skills/vibe-check/examples/launch.json).
 
 ```sh
 node scripts/run.mjs sample examples/launch.json out/launch
 node scripts/run.mjs http://127.0.0.1:3000 steps.json out/custom
 ```
 
-| Check | How to interpret it |
+Supply a JSON array of 1–50 steps or `{"version":"1.0","steps":[...]}`.
+
+| Action | Fields |
 | --- | --- |
-| User outcome | `expect` waits for visible text containing the supplied substring. Follow important clicks with an assertion. |
-| Failed step | Inspect `results[].failure` for the step, selector, expectation and up to 120 characters of observed text when available. Remaining steps in that viewport are skipped. |
-| Page quality | Initial and final horizontal overflow, possible missing control names, broken images and document title. Element hints are included where possible. |
+| `click`, `hover`, `scroll`, `waitFor`, `expectVisible` | Use `selector` to target the control. Scroll brings it into view. Wait checks visibility. |
+| `fill`, `press`, `select`, `drag` | Use `selector` plus `value` for text, key, option value or drop selector. |
+| `reload`, `expectURL` | Reload takes no arguments. Supply a path or local URL in `value` for URL assertions. |
+| `expect` | Use `selector` and `text`. **v1 defaults to exact text** after whitespace normalization. Set `"match":"contains"` for legacy substring behavior. |
 
-Failed checks exit with code 1. A narrow 390 px Chromium viewport tests layout only. Label checks are heuristic and load time is informational.
+Use trusted loopback apps and synthetic data. Ordinary external HTTP requests are blocked in the browser. Local servers can still call real services. Each run uses fresh browser storage but may share backend state. Use new output directories and review plans, screenshots and logs before sharing.
 
-Set `BROWSER_CHANNEL=chrome` to use an installed Chrome. Use a fresh output folder for each run. Work with trusted local apps and synthetic data. Ordinary external HTTP requests are blocked in the browser. Local backends can still affect real services. Review outputs before sharing.
-
----
-
-Reuse the same JSON with [Repo to Demo](https://github.com/shijiayu98-tech/repo-to-demo) to turn the verified steps into a demo video.
+[Repo to Demo](https://github.com/shijiayu98-tech/repo-to-demo) · Replay the same JSON in the companion skill.

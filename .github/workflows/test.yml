@@ -22,6 +22,8 @@ jobs:
       - run: npm start
       - run: test -s out/report.html && test -s out/report.json
       - run: node scripts/smoke.mjs
+      - run: node scripts/regression.mjs
+      - run: node scripts/run.mjs sample - out/goal --goal 'Add "Ship notes", mark it done and refresh'
       - name: Replay the shared launch plan
         run: node scripts/run.mjs sample examples/launch.json out/launch
       - uses: actions/upload-artifact@v4

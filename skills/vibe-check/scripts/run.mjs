@@ -1,6 +1,8 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { perform, run } from './session.mjs';
+import { execFileSync } from 'node:child_process';
+import { sizes, observe, compare } from './audit.mjs';
+import { perform, run, verifyOutcome, assertion } from './session.mjs';
 
 function escape(s) {
   return String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
@@ -25,7 +27,7 @@ async function audit(page) {
   });
 }
 
-function render(results, passed, total) {
+function render(results, passed, total, summary) {
   const issues=results.flatMap(r=>r.checks.filter(c=>!c.ok).map(c=>
     '<div class="problem"><strong>'+r.name+' / '+escape(c.label)+'</strong><br>'+escape(c.detail)+'</div>'));
   const cards=results.map(r=>`<article>
@@ -35,6 +37,7 @@ function render(results, passed, total) {
       <input id="${r.name}2" name="${r.name}" type="radio" checked><label for="${r.name}2">${r.failure?'At failure':'After'}</label>
       <div class="shots"><img alt="Before the flow" src="${r.before}"><img alt="Recorded outcome" src="${r.after}"></div>
     </div>
+    ${r.diff?'<details><summary>Visual changes · '+r.visual.changed+' pixels</summary><img alt="Difference" src="'+r.diff+'"></details>':''}
     <p>${escape(r.title)} · last load ${r.loadMs||'—'} ms</p>
     ${r.checks.map(c=>`<div class="row ${c.ok?'pass':'fail'}"><b>${c.ok?'PASS':'FAIL'}</b> ${escape(c.label)}</div>`).join('')}
     ${r.skipped?`<p>Skipped ${r.skipped} dependent steps</p>`:''}
@@ -60,72 +63,109 @@ function render(results, passed, total) {
   .row{padding:7px 0;border-top:1px solid #eef0f6}b{font:700 12px monospace;padding-right:10px;color:#087155}
   .fail,.fail b{color:#ad2b29}</style>
   <main><header><strong>VIBE CHECK &nbsp; / &nbsp; BROWSER QA</strong><h1>${passed} of ${total} checks passed</h1>
-  ${passed===total?'All measured checks passed':'Review failed checks'} · 2 viewport sizes · ${results.reduce((n,r)=>n+r.skipped,0)} steps skipped</header>
+  ${passed===total?'All measured checks passed':'Review failed checks'} · ${results.length} viewport sizes · ${results.reduce((n,r)=>n+r.skipped,0)} steps skipped<p style="color:#bfeadf">${escape(summary)}</p></header>
   ${issues.join('')}<section>${cards}</section><p>Only the supplied flow and measured checks are covered. Labels are a heuristic. Switch between the initial state and the outcome in each viewport.</p></main></html>`;
 }
 
-await run(async ({open,steps,output})=>{
-  const out=resolve(output);
-  await mkdir(out,{recursive:true});
-  const results=[],cards=[];
-  for(const [name,width,height] of [['Desktop',1280,720],['Mobile',390,844]]){
-    const page=await open(width,height);
-    const checks=[];
-    const check=(ok,label,detail='')=>checks.push({ok,label,...(!ok?{detail}:{})});
-    const beforeImage=name.toLowerCase()+'-before.png';
-    const before=await page.screenshot({path:join(out,beforeImage)});
-    let failure=null;
-    const hint=(items,tip)=>items.length?tip+' · '+items.join(', '):tip;
-    const initial=await audit(page);
-    check(initial.overflow<=1,'Initial horizontal overflow · '+initial.overflow+' px',hint(initial.hints.wide,'Inspect wide elements'));
-    let skipped=0;
-    for(const [index,step] of steps.entries()){
-      const label=(index+1)+'. '+step.action+' '+(step.selector||'')+(step.action==='expect'?' contains '+step.text:'');
-      try{
-        await perform(page,step);
-        check(true,label);
-      }catch(err){
-        let actual=null;
-        if(step.selector){
-          const target=page.locator(step.selector).first();
-          if(await target.isVisible().catch(()=>false)){
-            actual=await target.evaluate(e=>(e.innerText||'').trim().replace(/\s+/g,' ').slice(0,120),undefined,{timeout:800}).catch(()=>null);
-            await target.evaluate(e=>e.style.setProperty('outline','3px solid #d34628','important'),undefined,{timeout:800}).catch(()=>{});
-          }
-        }
-        const reason=err.message.split('\n')[0];
-        const detail=step.action==='expect'
-          ? 'Expected “'+step.text+'” · Found '+(actual==null?'no visible match':actual?'“'+actual+'”':'empty text')
-          : reason;
-        failure={step:index+1,action:step.action,selector:step.selector,expected:step.text,actual,reason};
-        check(false,label,detail);
-        skipped=steps.length-index-1;
-        break;
-      }
-    }
-    await page.waitForTimeout(250);
-    const measurements=await audit(page);
-    check(measurements.overflow<=1,'Final horizontal overflow · '+measurements.overflow+' px',hint(measurements.hints.wide,'Inspect wide elements'));
-    check(!measurements.missingNames,'Controls with no apparent label · '+measurements.missingNames,hint(measurements.hints.labels,'Add visible or accessible labels'));
-    check(!measurements.broken,'Broken images · '+measurements.broken,hint(measurements.hints.images,'Check image sources'));
-    check(Boolean(measurements.title.trim()),'Nonempty page title','Provide a descriptive document title');
-    const image=name.toLowerCase()+'.png';
-    const after=await page.screenshot({path:join(out,image)});
-    const result={name,width,height,checks,image,beforeImage,skipped,failure,...measurements};
-    const embed=b=>'data:image/png;base64,'+b.toString('base64');
-    results.push(result);
-    cards.push({...result,before:embed(before),after:embed(after)});
-    await page.context().close();
+const options={sizes:{type:'string'},baseline:{type:'string'},threshold:{type:'string',default:'0.001'},
+  mask:{type:'string',multiple:true,default:[]},repair:{type:'string'}};
+
+await run(options,async ({open,steps,output,values,browser})=>{
+  verifyOutcome(steps);
+  const out=resolve(output),views=sizes(values.sizes),limit=Number(values.threshold);
+  if (!values.threshold.trim() || !(limit>=0 && limit<1)) throw Error('Threshold must be a fraction in [0,1)');
+  const baseline=values.baseline && resolve(values.baseline);
+  if (baseline) {
+    if (baseline===out) throw Error('Use a separate baseline');
+    const previous=JSON.parse(await readFile(join(baseline,'report.json'),'utf8'));
+    if (previous.passed!==previous.total || JSON.stringify(previous.steps)!==JSON.stringify(steps)
+        || JSON.stringify(previous.mask)!==JSON.stringify(values.mask)) throw Error('Need a passing baseline with matching steps and masks');
   }
-  const all=results.flatMap(r=>r.checks);
-  const passed=all.filter(c=>c.ok).length;
-  const summary=passed+' of '+all.length+' checks passed';
-  const md=results.map(r=>'## '+r.name+'\n\n![Before]('+r.beforeImage+')\n\n!['+r.name+']('+r.image+')\n\n'+
-    r.checks.map(c=>'- ['+(c.ok?'x':' ')+'] '+escape(c.label+(c.detail?' — '+c.detail:'')).replaceAll('\n',' ')).join('\n')+
-    '\n\nSkipped steps — '+r.skipped).join('\n\n');
-  await writeFile(join(out,'report.md'),'# Vibe Check · '+summary+'\n\n'+md+'\n');
-  await writeFile(join(out,'report.html'),render(cards,passed,all.length));
-  await writeFile(join(out,'report.json'),JSON.stringify({passed,total:all.length,results},null,2));
-  console.log(summary+' · '+join(out,'report.html'));
-  if (passed<all.length) process.exitCode=1;
+  for(let attempt=0;attempt<=2;attempt++) {
+    const dir=values.repair?join(out,'attempt-'+(attempt+1)):out;
+    if (baseline===dir) throw Error('Use a separate baseline');
+    await mkdir(dir,{recursive:true});
+    const results=[],cards=[];
+    for(const [name,width,height] of views){
+      const events=[];
+      const page=await open(width,height,{listen:p=>observe(p,events)});
+      const checks=[];
+      const check=(ok,label,detail='',kind='quality')=>checks.push({ok,label,kind,...(!ok?{detail}:{})});
+      const beforeImage=name.toLowerCase()+'-before.png',image=name.toLowerCase()+'.png';
+      const shot=file=>page.screenshot({path:join(dir,file),animations:'disabled',caret:'hide',mask:values.mask.map(s=>page.locator(s))});
+      const before=await shot(beforeImage);
+      let failure=null, skipped=0;
+      const initial=await audit(page);
+      const hint=(items,tip)=>items.length?tip+' · '+items.join(', '):tip;
+      check(initial.overflow<=1,'Initial horizontal overflow · '+initial.overflow+' px',hint(initial.hints.wide,'Inspect wide elements'));
+      for(const [index,step] of steps.entries()){
+        const kind=assertion(step)?'assertion':'action';
+        const label=(index+1)+'. '+step.action+' '+(step.selector||'')+(step.action==='expect'?' '+(step.match||'exact')+' '+step.text:'');
+        try {
+          await perform(page,step);
+          check(true,label,'',kind);
+        } catch(err) {
+          let actual=step.action==='expectURL'?page.url():null;
+          if(step.selector){
+            const target=page.locator(step.selector).first();
+            if(await target.isVisible().catch(()=>false)){
+              actual=await target.evaluate(e=>(e.innerText||'').trim().replace(/\s+/g,' ').slice(0,120),undefined,{timeout:800}).catch(()=>null);
+              await target.evaluate(e=>e.style.setProperty('outline','3px solid #d34628','important'),undefined,{timeout:800}).catch(()=>{});
+            }
+          }
+          const reason=err.message.split('\n')[0],expected=step.text??(step.action==='expectURL'?step.value:undefined);
+          const detail=expected?'Expected “'+expected+'” · Found '+(actual==null?'no visible match':actual?'“'+actual+'”':'empty text')+' · '+reason:reason;
+          failure={step:index+1,action:step.action,selector:step.selector,expected,actual,reason};
+          check(false,label,detail,kind);
+          skipped=steps.length-index-1;
+          break;
+        }
+      }
+      await page.waitForTimeout(250);
+      const measurements=await audit(page);
+      check(measurements.overflow<=1,'Final horizontal overflow · '+measurements.overflow+' px',hint(measurements.hints.wide,'Inspect wide elements'));
+      check(!measurements.missingNames,'Controls with no apparent label · '+measurements.missingNames,hint(measurements.hints.labels,'Add visible or accessible labels'));
+      check(!measurements.broken,'Broken images · '+measurements.broken,hint(measurements.hints.images,'Check image sources'));
+      check(Boolean(measurements.title.trim()),'Nonempty page title','Provide a descriptive document title');
+      const after=await shot(image);
+      await page.context().close();
+      for(const [label,kinds] of [['Browser errors',['exception','console']],['Failed requests',['http','request']]]){
+        const problems=events.filter(e=>kinds.includes(e.kind));
+        check(!problems.length,label+' · '+problems.length,problems.map(e=>e.kind+' '+e.message).join(' · '));
+      }
+      let visual,diff;
+      if (baseline && !failure) {
+        try {
+          const result=await compare(browser,baseline,dir,image,after);
+          visual={changed:result.changed,ratio:result.ratio,limit};
+          diff=result.diff;
+          check(visual.ratio<=limit,'Visual difference · '+(100*visual.ratio).toFixed(3)+'%','Limit '+100*limit+'% · diff-'+image);
+        } catch(e) {check(false,'Visual comparison',e.message)}
+      }
+      const result={name,width,height,checks,image,beforeImage,skipped,failure,events,visual,...measurements};
+      const embed=b=>'data:image/png;base64,'+b.toString('base64');
+      results.push(result);
+      cards.push({...result,before:embed(before),after:embed(after),diff});
+    }
+    const all=results.flatMap(r=>r.checks);
+    const passed=all.filter(c=>c.ok).length,total=all.length;
+    const summary=['action','assertion','quality'].map(kind=>{
+      const items=all.filter(c=>c.kind===kind);
+      const count=kind==='quality'?items.length:views.length*steps.filter(s=>assertion(s)===(kind==='assertion')).length;
+      return kind+' '+items.filter(c=>c.ok).length+'/'+count;
+    }).join(' · ');
+    const md=results.map(r=>'## '+r.name+'\n\n![Before]('+r.beforeImage+')\n\n!['+r.name+']('+r.image+')\n\n'+
+      (r.visual?'![Diff](diff-'+r.image+')\n\n':'')+
+      r.checks.map(c=>'- ['+(c.ok?'x':' ')+'] '+escape(c.label+(c.detail?' — '+c.detail:'')).replaceAll('\n',' ')).join('\n')+
+      '\n\nSkipped steps — '+r.skipped).join('\n\n');
+    const report=join(dir,'report.json');
+    await writeFile(join(dir,'report.md'),'# Vibe Check · '+summary+'\n\n'+md+'\n');
+    await writeFile(join(dir,'report.html'),render(cards,passed,total,summary));
+    await writeFile(report,JSON.stringify({passed,total,summary,steps,mask:values.mask,results},null,2));
+    console.log(passed+' of '+total+' checks passed · '+summary+' · '+join(dir,'report.html'));
+    if (passed===total) return;
+    if (!values.repair || attempt===2) {process.exitCode=1;return}
+    // 修复入口仅接受操作者明确指定的本地脚本，网页和计划不能指定命令。
+    execFileSync(process.execPath,['--',resolve(values.repair),report],{stdio:'inherit',timeout:120000});
+  }
 });
