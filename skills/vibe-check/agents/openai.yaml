@@ -1,0 +1,4 @@
+interface:
+  display_name: "Vibe Check"
+  short_description: "Verify local web app flows with screenshots and checks"
+  default_prompt: "Use $vibe-check to verify my local app on desktop and mobile."

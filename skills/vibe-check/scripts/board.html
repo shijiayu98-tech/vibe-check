@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orbit · Launch board</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f4ee;color:#192e26;font:16px system-ui,sans-serif}
+main{margin:auto;width:min(1000px,90%);padding:5vh 0 100px}
+header,.row,li,form{display:flex;align-items:center;gap:12px}
+header{font-size:23px;font-weight:750;letter-spacing:-1px}
+header:before{content:'';width:20px;height:20px;border:6px solid #067453;border-radius:50%;box-shadow:inset 5px 0 #bded83}
+small{margin-left:auto;font:600 12px monospace;letter-spacing:1px}
+section{background:#143f32;border-radius:22px;padding:28px 32px;color:white;margin:24px 0;position:relative;overflow:hidden}
+section:after{content:'';position:absolute;right:-44px;top:-87px;border:43px solid #29644a;border-radius:50%;width:220px;height:220px;box-shadow:0 0 0 25px #20543e;pointer-events:none}
+section>*{position:relative;z-index:1}
+strong{color:#ccf590;font:600 13px monospace;letter-spacing:2px}
+h1{letter-spacing:-2px;font-size:clamp(32px,5vw,52px);margin:7px 0 15px;line-height:1.1}
+progress{accent-color:#c0f884;width:35%;height:12px}
+h2{font-size:20px;margin:0 0 12px}
+input,button,li{font:inherit;border-radius:12px;border:1px solid #dedfd6;background:white;padding:14px 18px}
+input{min-width:0;flex:1}button{cursor:pointer;color:white;background:#087255;border:0;font-weight:600}
+ul{padding:0}li{margin-top:10px;font-weight:550;overflow-wrap:anywhere}
+li button{font:16px system-ui;width:24px;height:24px;flex:none;line-height:20px;border-radius:50%;background:#fff;color:#087255;border:2px solid #bbbfb6;padding:0}
+li.done{text-decoration:line-through;color:#737d74;background:#e5eddd}
+.done button{border-color:#087255;background:#087255;color:#fff}
+@media(max-width:520px){section{padding:20px}section:after{right:-200px}input,button,li{padding:12px}small{font-size:10px}}
+</style>
+<main><header>Orbit<small>STUDIO &nbsp; / &nbsp; 01</small></header>
+<section><strong>SPRINT 07</strong><h1>Launch board</h1><div class="row"><progress aria-label="Progress" max="2" value="0"></progress><span id="count"></span></div></section>
+<h2>Tasks</h2>
+<form><input aria-label="Task" placeholder="Add a task for launch day" required maxlength="80"><button id="add">+ Add task</button></form>
+<ul></ul></main>
+<script>
+const tasks=JSON.parse(localStorage.getItem('tasks')||'null')||[{title:'Choose a color palette',done:true},{title:'Review the landing page',done:false}];
+function render(){
+  const done=tasks.filter(t=>t.done).length;
+  document.querySelector('#count').textContent=done+' of '+tasks.length+' done';
+  const progress=document.querySelector('progress');
+  progress.max=tasks.length;progress.value=done;
+  document.querySelector('ul').replaceChildren(...tasks.map(t=>{
+    const li=document.createElement('li'),b=document.createElement('button');
+    b.setAttribute('aria-label','Toggle '+t.title);
+    b.setAttribute('aria-pressed',String(t.done));
+    b.onclick=()=>{t.done=!t.done;render()};
+    if(t.done){li.className='done';b.textContent='✓'}
+    li.append(b,t.title);return li;
+  }));
+  localStorage.setItem('tasks',JSON.stringify(tasks));
+}
+document.querySelector('form').onsubmit=e=>{
+  e.preventDefault();const input=document.querySelector('input');
+  if(input.value.trim())tasks.unshift({title:input.value.trim(),done:false});
+  input.value='';render();
+};
+render();
+</script>
+</html>

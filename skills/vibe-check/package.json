@@ -1,0 +1,16 @@
+{
+  "name": "vibe-check",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node scripts/run.mjs",
+    "test": "node --test scripts/test.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.56.1"
+  }
+}
